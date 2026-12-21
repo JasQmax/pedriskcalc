@@ -7,7 +7,7 @@ import streamlit as st
 import matplotlib.pyplot as plt
 import shap
 from sklearn.pipeline import Pipeline
-from sklearn.preprocessing import OneHotEncoder
+from sklearn.preprocessing import OneHotEncoder, OrdinalEncoder
 
 st.set_page_config(page_title="Pediatric Risk Assessment", page_icon="🩺", layout="wide")
 
@@ -66,6 +66,7 @@ LABELS = {
     "Dosing_Weight": "Dosing weight (kg)",
     "gender": "Sex",
     "Episode": "Episode number",
+    "magnitude": "Procedure magnitude",
     "Emergency": "Emergency procedure",
     "Cardiac_surgery": "Cardiac surgery",
     "PRAm_Critically_ill": "Critically ill (PRAm)",
@@ -115,6 +116,8 @@ STATUS_HELP = ""
 
 YES_WORDS = ("1", "1.0", "yes", "y", "true")
 NO_WORDS = ("0", "0.0", "no", "n", "false")
+MAGNITUDE_OPTIONS = ["minor", "intermediate", "major", "ultra major"]
+REQUIRED = ("Age_days_", "Dosing_Weight", "magnitude")
 
 NUMERIC = {
     "Age_days_": dict(min_value=0.0, max_value=6600.0, step=1.0, fmt="%.0f"),
@@ -126,7 +129,7 @@ NUMERIC = {
 SECTIONS = [
     ("Patient", ["Age_days_", "Dosing_Weight", "gender", "Episode",
                  "RF_Preterm", "RF_Preterm_borned_at_weeks_"]),
-    ("Procedure and clinical state", ["Emergency", "Cardiac_surgery",
+    ("Procedure and clinical state", ["Emergency", "Cardiac_surgery", "magnitude",
                                       "PRAm_Critically_ill",
                                       "RF_Impaired_conscious_state_GCS_13_"]),
     ("Pre-operative laboratory results", ["Hb_Status", "Platelet_Status",
@@ -157,7 +160,7 @@ def label(c):
 def categories_for(col_names, trans):
     steps = trans.steps if isinstance(trans, Pipeline) else [("t", trans)]
     for _, s in steps:
-        if isinstance(s, OneHotEncoder):
+        if isinstance(s, (OneHotEncoder, OrdinalEncoder)):
             return dict(zip(col_names, [list(c) for c in s.categories_]))
     return {}
 
@@ -203,6 +206,12 @@ def render_input(col):
                 if str(o).strip().lower() in words:
                     return o
         return 1.0 if choice == "Yes" else 0.0
+
+    if col == "magnitude":
+        opts = list(cat_options.get("magnitude", MAGNITUDE_OPTIONS))
+        choice = st.selectbox(lab, opts, index=None, placeholder="Select magnitude",
+                              format_func=lambda o: str(o).capitalize(), key=col)
+        return np.nan if choice is None else choice
 
     if col in cat_options:
         return st.selectbox(lab, cat_options[col], key=col)
@@ -355,8 +364,7 @@ if leftover:
 
 st.write("")
 if st.button("Calculate risk", type="primary"):
-    missing = [label(c) for c in ("Age_days_", "Dosing_Weight")
-               if c in values and pd.isna(values[c])]
+    missing = [label(c) for c in REQUIRED if c in values and pd.isna(values[c])]
     if missing:
         st.error("Please enter: " + ", ".join(missing))
         st.stop()
