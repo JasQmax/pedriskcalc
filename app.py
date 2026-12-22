@@ -41,6 +41,35 @@ st.markdown(
       div.stButton > button[kind="primary"]:hover {
         background: linear-gradient(90deg, #0d47a1, #1565c0);
       }
+
+      .st-key-labs_normal_btn button {
+        background: #e8f5e9; border: 1px solid #2e7d32; border-radius: 8px; font-weight: 600;
+      }
+      .st-key-labs_normal_btn button p {color: #2e7d32;}
+      .st-key-labs_normal_btn button:hover {background: #2e7d32;}
+      .st-key-labs_normal_btn button:hover p {color: #ffffff;}
+
+      .st-key-all_no_btn button {
+        background: #e3f2fd; border: 1px solid #1565c0; border-radius: 8px; font-weight: 600;
+      }
+      .st-key-all_no_btn button p {color: #1565c0;}
+      .st-key-all_no_btn button:hover {background: #1565c0;}
+      .st-key-all_no_btn button:hover p {color: #ffffff;}
+
+      [class*="st-key-reset_"] button {
+        background: #ffffff; border: 1px solid #c62828; border-radius: 8px; font-weight: 600;
+      }
+      [class*="st-key-reset_"] button p {color: #c62828;}
+      [class*="st-key-reset_"] button:hover {background: #c62828;}
+      [class*="st-key-reset_"] button:hover p {color: #ffffff;}
+
+      .st-key-clear_all_btn button {
+        background: #455a64; border: none; border-radius: 8px; font-weight: 600;
+        padding: 0.7rem 1.4rem;
+      }
+      .st-key-clear_all_btn button p {color: #ffffff; font-size: 1.05rem;}
+      .st-key-clear_all_btn button:hover {background: #263238;}
+
       section[data-testid="stSidebar"] {
         background: linear-gradient(180deg, #0a2e5c 0%, #1565c0 60%, #42a5f5 100%);
       }
@@ -223,16 +252,36 @@ def status_name(opt):
     return str(opt)
 
 
+def status_options(col):
+    opts = list(cat_options[col])
+    for o in opts:
+        if str(o).strip().lower() in ("unknown", "not done", "missing", "nan"):
+            return opts, o
+    return opts + ["Unknown"], "Unknown"
+
+
+def default_for(col):
+    if col in STATUS_COLS:
+        if col in cat_options:
+            return status_options(col)[1]
+        return "Unknown"
+    if col in YES_NO:
+        return "Unknown"
+    if col == MAG_COL:
+        return None
+    if col in cat_options:
+        return cat_options[col][0]
+    return None
+
+
 def render_input(col):
     lab = label(col)
 
     if col in STATUS_COLS:
         if col in cat_options:
-            opts = list(cat_options[col])
-            has_unknown = any(str(o).strip().lower() in ("unknown", "not done", "missing", "nan")
-                              for o in opts)
-            shown = opts if has_unknown else opts + ["Unknown"]
-            choice = st.selectbox(lab, shown, format_func=status_name,
+            shown, unk = status_options(col)
+            choice = st.selectbox(lab, shown, index=shown.index(unk),
+                                  format_func=status_name,
                                   key=col, help=STATUS_HELP or None)
             return np.nan if choice == "Unknown" else choice
         choice = st.selectbox(lab, ["Unknown", "Normal", "Abnormal"],
@@ -383,9 +432,14 @@ def set_labs_normal(cols):
             st.session_state[c] = "Normal"
 
 
+def reset_section(cols):
+    for c in cols:
+        st.session_state[c] = default_for(c)
+
+
 def clear_all():
     for c in raw_cols:
-        st.session_state.pop(c, None)
+        st.session_state[c] = default_for(c)
 
 
 def sb_card(label_text, value_text):
@@ -431,20 +485,29 @@ with st.sidebar:
 
 values = {}
 placed = set()
-for title, cols in SECTIONS:
+for idx, (title, cols) in enumerate(SECTIONS):
     cols = [c for c in cols if c in raw_cols]
     if not cols:
         continue
     with st.container(border=True):
         st.markdown(f'<div class="section-title">{title}</div>', unsafe_allow_html=True)
+        shortcut = title in ("Pre-operative laboratory results",
+                             "Medical history and risk factors")
+        if shortcut:
+            b1, b2, _ = st.columns([1.6, 1.1, 4.5])
+        else:
+            b2, _ = st.columns([1.1, 6.1])
         if title == "Pre-operative laboratory results":
-            st.button("Set all to Normal", key="labs_normal_btn",
+            b1.button("Set all to Normal", key="labs_normal_btn", use_container_width=True,
                       on_click=set_labs_normal, args=(cols,),
-                      help="Sets Hb, platelets, APTT, INR, pH and base excess to Normal. You can still change individual fields afterwards.")
-        if title == "Medical history and risk factors":
-            st.button("Set all to No", key="all_no_btn",
+                      help="Sets Hb, platelets, APTT, INR, pH and base excess to Normal.")
+        elif title == "Medical history and risk factors":
+            b1.button("Set all to No", key="all_no_btn", use_container_width=True,
                       on_click=set_all_no, args=(cols,),
-                      help="Sets every field in this section to No. You can still change individual fields afterwards.")
+                      help="Sets every field in this section to No.")
+        b2.button("↺ Reset", key=f"reset_{idx}", use_container_width=True,
+                  on_click=reset_section, args=(cols,),
+                  help="Returns every field in this section to its starting value.")
         grid = st.columns(3)
         for i, c in enumerate(cols):
             with grid[i % 3]:
@@ -505,7 +568,7 @@ if calc_clicked:
 
 st.markdown(
     '<div class="disclaimer">Decision-support prototype developed for use at HKCH only. '
-    'Not validated for other hospitals or populations. '
+    'Not validated for other hospitals or patient populations. '
     'Not a substitute for clinical judgement.</div>',
     unsafe_allow_html=True,
 )
