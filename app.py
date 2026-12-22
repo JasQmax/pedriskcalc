@@ -9,7 +9,7 @@ import shap
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import OneHotEncoder, OrdinalEncoder
 
-st.set_page_config(page_title="Pediatric Risk Assessment", page_icon="🩺", layout="wide")
+st.set_page_config(page_title="Pediatric Anesthesia Risk Assessment", page_icon="🩺", layout="wide")
 
 st.markdown(
     """
@@ -41,7 +41,28 @@ st.markdown(
       div.stButton > button[kind="primary"]:hover {
         background: linear-gradient(90deg, #0d47a1, #1565c0);
       }
-      section[data-testid="stSidebar"] {background: #e1ecf8;}
+      section[data-testid="stSidebar"] {
+        background: linear-gradient(180deg, #0a2e5c 0%, #1565c0 60%, #42a5f5 100%);
+      }
+      section[data-testid="stSidebar"] * {color: #ffffff;}
+      .sb-brand {font-size: 1.25rem; font-weight: 700; margin-bottom: 2px;}
+      .sb-sub {font-size: 0.8rem; color: #d6e8fb !important; margin-bottom: 14px;}
+      .sb-header {display: flex; align-items: center; gap: 12px; margin-bottom: 14px;}
+      .sb-icon {
+        width: 46px; height: 46px; border-radius: 50%; flex-shrink: 0;
+        background: rgba(255,255,255,0.18); border: 2px solid rgba(255,255,255,0.45);
+        display: flex; align-items: center; justify-content: center; font-size: 1.6rem;
+      }
+      .sb-card {
+        background: rgba(255,255,255,0.12); border: 1px solid rgba(255,255,255,0.25);
+        border-radius: 10px; padding: 10px 14px; margin-bottom: 10px;
+      }
+      .sb-label {font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.8px;
+                 color: #cfe4fa !important;}
+      .sb-value {font-size: 1.15rem; font-weight: 700;}
+      .sb-credit {font-size: 0.75rem; color: #d6e8fb !important; text-align: center;
+                  margin-top: 18px; border-top: 1px solid rgba(255,255,255,0.25);
+                  padding-top: 10px;}
       .disclaimer {color: #6b7c8c; font-size: 0.8rem; margin-top: 24px; text-align: center;}
     </style>
     """,
@@ -145,12 +166,34 @@ SECTIONS = [
         "RF_Parental_smoking_history"]),
 ]
 
-URTI_COL = next((c for c in raw_cols if "urti" in c.lower()), None)
-if URTI_COL:
-    YES_NO.add(URTI_COL)
-    LABELS[URTI_COL] = "URTI / Chest infection"
-    SECTIONS = [(t, [URTI_COL if c == "RF_URTI_Chest_infectio" else c for c in cs])
-                for t, cs in SECTIONS]
+
+def find_col(*groups):
+    for keys in groups:
+        for c in raw_cols:
+            if all(k in c.lower() for k in keys):
+                return c
+    return None
+
+
+ALIAS = {
+    "RF_URTI_Chest_infectio": find_col(("urti",)),
+    "Age_days_": next((c for c in raw_cols if c.lower().startswith("age")), None),
+    "RF_Preterm_borned_at_weeks_": find_col(("preterm", "week"), ("gestation",), ("weeks",)),
+    "RF_Impaired_conscious_state_GCS_13_": find_col(("gcs",), ("conscious",)),
+    "magnitude": find_col(("magnitude",)),
+}
+MAG_COL = ALIAS["magnitude"]
+
+for canon, actual in ALIAS.items():
+    if not actual or actual == canon:
+        continue
+    LABELS[actual] = LABELS.get(canon, canon)
+    if canon in YES_NO:
+        YES_NO.add(actual)
+    if canon in NUMERIC:
+        NUMERIC[actual] = NUMERIC[canon]
+    SECTIONS = [(t, [actual if c == canon else c for c in cs]) for t, cs in SECTIONS]
+    REQUIRED = tuple(actual if c == canon else c for c in REQUIRED)
 
 
 def label(c):
@@ -207,8 +250,8 @@ def render_input(col):
                     return o
         return 1.0 if choice == "Yes" else 0.0
 
-    if col == "magnitude":
-        opts = list(cat_options.get("magnitude", MAGNITUDE_OPTIONS))
+    if col == MAG_COL:
+        opts = list(cat_options.get(MAG_COL, MAGNITUDE_OPTIONS))
         choice = st.selectbox(lab, opts, index=None, placeholder="Select magnitude",
                               format_func=lambda o: str(o).capitalize(), key=col)
         return np.nan if choice is None else choice
@@ -321,6 +364,22 @@ def risk_banner(prob):
     )
 
 
+def set_all_no(cols):
+    for c in cols:
+        if c in YES_NO:
+            st.session_state[c] = "No"
+
+
+def clear_all():
+    for c in raw_cols:
+        st.session_state.pop(c, None)
+
+
+def sb_card(label_text, value_text):
+    return (f'<div class="sb-card"><div class="sb-label">{label_text}</div>'
+            f'<div class="sb-value">{value_text}</div></div>')
+
+
 st.markdown(
     """
     <div class="app-header">
@@ -331,13 +390,31 @@ st.markdown(
     unsafe_allow_html=True,
 )
 
+st.warning(
+    "This calculator was developed for use at Hong Kong Children's Hospital (HKCH). "
+    "It is not intended for transfer to other hospitals or patient populations."
+)
+
 with st.sidebar:
-    st.subheader("Model information")
-    st.write("Version:", bundle.get("model_version", "unknown"))
+    st.markdown(
+        '<div class="sb-header">'
+        '<div class="sb-icon">🏥</div>'
+        '<div><div class="sb-brand">Model information</div>'
+        '<div class="sb-sub" style="margin-bottom:0;">HKCH risk calculator</div></div>'
+        '</div>',
+        unsafe_allow_html=True,
+    )
+    cards = sb_card("Version", bundle.get("model_version", "unknown"))
     for k, v in bundle.get("training_metrics", {}).items():
-        st.write(f"{k}: {v:.3f}")
-    st.write(f"Low threshold: {low_t:.4f}")
-    st.write(f"High threshold: {high_t:.4f}")
+        try:
+            cards += sb_card(k, f"{float(v):.3f}")
+        except (TypeError, ValueError):
+            cards += sb_card(k, str(v))
+    cards += sb_card("Low threshold", f"{low_t * 100:.2f}%")
+    cards += sb_card("High threshold", f"{high_t * 100:.2f}%")
+    st.markdown(cards, unsafe_allow_html=True)
+    st.markdown('<div class="sb-credit">Developed and created by<br>'
+                'V Yuen and J Tong, 2026</div>', unsafe_allow_html=True)
 
 values = {}
 placed = set()
@@ -347,6 +424,10 @@ for title, cols in SECTIONS:
         continue
     with st.container(border=True):
         st.markdown(f'<div class="section-title">{title}</div>', unsafe_allow_html=True)
+        if title == "Medical history and risk factors":
+            st.button("Set all to No", key="all_no_btn",
+                      on_click=set_all_no, args=(cols,),
+                      help="Sets every field in this section to No. You can still change individual fields afterwards.")
         grid = st.columns(3)
         for i, c in enumerate(cols):
             with grid[i % 3]:
@@ -363,7 +444,12 @@ if leftover:
                 values[c] = render_input(c)
 
 st.write("")
-if st.button("Calculate risk", type="primary"):
+col_calc, col_clear, _ = st.columns([1, 1, 4])
+calc_clicked = col_calc.button("Calculate risk", type="primary")
+col_clear.button("Clear all", key="clear_all_btn", on_click=clear_all,
+                 help="Resets every field and removes the current result.")
+
+if calc_clicked:
     missing = [label(c) for c in REQUIRED if c in values and pd.isna(values[c])]
     if missing:
         st.error("Please enter: " + ", ".join(missing))
@@ -401,6 +487,8 @@ if st.button("Calculate risk", type="primary"):
         st.info(f"Explanation unavailable: {e}")
 
 st.markdown(
-    '<div class="disclaimer">Decision-support prototype. Not a substitute for clinical judgement.</div>',
+    '<div class="disclaimer">Decision-support prototype developed for use at HKCH only. '
+    'Not validated for other hospitals or populations. '
+    'Not a substitute for clinical judgement.</div>',
     unsafe_allow_html=True,
 )
