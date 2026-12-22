@@ -1,15 +1,17 @@
 import re
+import textwrap
 
 import joblib
 import numpy as np
 import pandas as pd
 import streamlit as st
+import streamlit.components.v1 as components
 import matplotlib.pyplot as plt
 import shap
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import OneHotEncoder, OrdinalEncoder
 
-st.set_page_config(page_title="Pediatric Risk Assessment", page_icon="🩺", layout="wide")
+st.set_page_config(page_title="Pediatric Risk Assessment", page_icon="📊", layout="wide")
 
 st.markdown(
     """
@@ -93,10 +95,42 @@ st.markdown(
                   margin-top: 18px; border-top: 1px solid rgba(255,255,255,0.25);
                   padding-top: 10px;}
       .disclaimer {color: #6b7c8c; font-size: 0.8rem; margin-top: 24px; text-align: center;}
+
+      [data-testid="stMain"], section.main, html {scroll-behavior: smooth;}
+      .jump-btns {display: none;}
+      @media (max-width: 768px) {
+        .jump-btns {
+          display: flex; flex-direction: column; gap: 10px;
+          position: fixed; right: 14px; bottom: 90px; z-index: 9999;
+          opacity: 0; pointer-events: none; transition: opacity 0.4s ease;
+        }
+        .jump-btns.active {opacity: 1; pointer-events: auto;}
+        .jump-btns a {
+          width: 46px; height: 46px; border-radius: 50%;
+          background: linear-gradient(135deg, #1565c0, #42a5f5);
+          color: #ffffff !important; text-decoration: none !important;
+          display: flex; align-items: center; justify-content: center;
+          font-size: 1.3rem; font-weight: 700;
+          box-shadow: 0 3px 10px rgba(21,101,192,0.45);
+        }
+        .jump-btns a:active {transform: scale(0.94);}
+      }
+
+      @media (max-width: 640px) {
+        .block-container {padding: 0.8rem 0.7rem 5rem 0.7rem;}
+        .app-header {padding: 16px 16px; border-radius: 10px;}
+        .app-header h1 {font-size: 1.2rem;}
+        .app-header p {font-size: 0.82rem;}
+        .section-title {font-size: 1rem;}
+        div.stButton > button {width: 100%; min-height: 2.9rem;}
+        div[data-testid="stSelectbox"], div[data-testid="stNumberInput"] {margin-bottom: 2px;}
+      }
     </style>
     """,
     unsafe_allow_html=True,
 )
+
+st.markdown('<div id="page-top"></div>', unsafe_allow_html=True)
 
 
 @st.cache_resource
@@ -345,7 +379,7 @@ def pretty_name(n, X_row):
 
 
 def shap_chart(feature_names, shap_values, X_row, top_n=8):
-    df = pd.DataFrame({"name": [pretty_name(n, X_row) for n in feature_names],
+    df = pd.DataFrame({"name": [textwrap.fill(pretty_name(n, X_row), 28) for n in feature_names],
                        "val": shap_values})
     df["abs"] = df["val"].abs()
     df = df.sort_values("abs", ascending=False)
@@ -356,7 +390,7 @@ def shap_chart(feature_names, shap_values, X_row, top_n=8):
     top = top.iloc[::-1]
     colors = ["#d1495b" if v > 0 else "#2e86ab" for v in top["val"]]
 
-    fig, ax = plt.subplots(figsize=(9, 0.55 * len(top) + 1.5))
+    fig, ax = plt.subplots(figsize=(7, 0.62 * len(top) + 1.5))
     ax.barh(top["name"], top["val"], color=colors, height=0.65)
     span = max(top["val"].abs().max(), 1e-6)
     for y, v in enumerate(top["val"]):
@@ -403,7 +437,7 @@ def risk_banner(prob):
           <div style="color:{border}; font-weight:700; font-size:1.15rem; letter-spacing:0.5px;">
             <span style="font-size:1.5rem; vertical-align:middle; margin-right:8px;">{icon}</span>{title} ({rng})
           </div>
-          <div style="color:#1a1a1a; font-size:2.4rem; font-weight:700; line-height:1.2;">
+          <div style="color:#1a1a1a; font-size:clamp(1.9rem, 7vw, 2.4rem); font-weight:700; line-height:1.2;">
             {pct:.2f}%
           </div>
           <div style="color:#1a1a1a; font-size:0.98rem; margin-top:6px;">{msg}</div>
@@ -450,7 +484,7 @@ def sb_card(label_text, value_text):
 st.markdown(
     """
     <div class="app-header">
-        <h1>📊 Pediatric Perioperative Risk Assessment</h1>
+      <h1>📊 Pediatric Perioperative Risk Assessment</h1>
       <p>30-day mortality risk estimate</p>
     </div>
     """,
@@ -571,4 +605,40 @@ st.markdown(
     'Not validated for other hospitals or patient populations. '
     'Not a substitute for clinical judgement.</div>',
     unsafe_allow_html=True,
+)
+
+st.markdown(
+    '<div id="page-bottom"></div>'
+    '<div class="jump-btns">'
+    '<a href="#page-top" target="_self" title="Go to top">⬆</a>'
+    '<a href="#page-bottom" target="_self" title="Go to bottom">⬇</a>'
+    '</div>',
+    unsafe_allow_html=True,
+)
+
+components.html(
+    """
+    <script>
+      const p = window.parent;
+      const doc = p.document;
+      const scroller = doc.querySelector('[data-testid="stMain"]') || doc.querySelector('section.main');
+      let timer = null;
+      function show() {
+        const b = doc.querySelector('.jump-btns');
+        if (!b) return;
+        b.classList.add('active');
+        clearTimeout(timer);
+        timer = setTimeout(() => b.classList.remove('active'), 1500);
+      }
+      if (p.__jumpHandler && p.__jumpTarget) {
+        ['scroll','touchstart','touchmove'].forEach(e =>
+          p.__jumpTarget.removeEventListener(e, p.__jumpHandler));
+      }
+      p.__jumpHandler = show;
+      p.__jumpTarget = scroller || p;
+      ['scroll','touchstart','touchmove'].forEach(e =>
+        p.__jumpTarget.addEventListener(e, show, {passive: true}));
+    </script>
+    """,
+    height=0,
 )
