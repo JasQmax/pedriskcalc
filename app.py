@@ -450,7 +450,7 @@ def sb_card(label_text, value_text):
 st.markdown(
     """
     <div class="app-header">
-      <h1>🩺 Pediatric Perioperative Risk Assessment</h1>
+        <h1>📊 Pediatric Perioperative Risk Assessment</h1>
       <p>30-day mortality risk estimate</p>
     </div>
     """,
