@@ -9,7 +9,7 @@ import shap
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import OneHotEncoder, OrdinalEncoder
 
-st.set_page_config(page_title="Pediatric Anesthesia Risk Assessment", page_icon="🩺", layout="wide")
+st.set_page_config(page_title="Pediatric Risk Assessment", page_icon="🩺", layout="wide")
 
 st.markdown(
     """
@@ -370,6 +370,19 @@ def set_all_no(cols):
             st.session_state[c] = "No"
 
 
+def set_labs_normal(cols):
+    for c in cols:
+        if c not in STATUS_COLS:
+            continue
+        if c in cat_options:
+            for o in cat_options[c]:
+                if status_name(o) == "Normal":
+                    st.session_state[c] = o
+                    break
+        else:
+            st.session_state[c] = "Normal"
+
+
 def clear_all():
     for c in raw_cols:
         st.session_state.pop(c, None)
@@ -424,6 +437,10 @@ for title, cols in SECTIONS:
         continue
     with st.container(border=True):
         st.markdown(f'<div class="section-title">{title}</div>', unsafe_allow_html=True)
+        if title == "Pre-operative laboratory results":
+            st.button("Set all to Normal", key="labs_normal_btn",
+                      on_click=set_labs_normal, args=(cols,),
+                      help="Sets Hb, platelets, APTT, INR, pH and base excess to Normal. You can still change individual fields afterwards.")
         if title == "Medical history and risk factors":
             st.button("Set all to No", key="all_no_btn",
                       on_click=set_all_no, args=(cols,),
